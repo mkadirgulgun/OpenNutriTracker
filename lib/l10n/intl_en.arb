@@ -1570,5 +1570,58 @@
   "removeIngredientLabel": "Remove ingredient",
   "@removeIngredientLabel": {
     "description": "Tooltip and screen reader label of the delete button on a recipe ingredient row."
-  }
+  },
+  "dietPlanTitle": "Diet plan",
+  "dietPlanDailyTarget": "Daily target",
+  "dietPlanMacroSummary": "Protein {protein} g · Carbs {carbs} g · Fat {fat} g",
+  "@dietPlanMacroSummary": {
+    "placeholders": {
+      "protein": {
+        "type": "int"
+      },
+      "carbs": {
+        "type": "int"
+      },
+      "fat": {
+        "type": "int"
+      }
+    }
+  },
+  "dietPlanNextMealTitle": "Suggestions for {meal}",
+  "@dietPlanNextMealTitle": {
+    "placeholders": {
+      "meal": {
+        "type": "String"
+      }
+    }
+  },
+  "dietPlanRemaining": "{energy} left today",
+  "@dietPlanRemaining": {
+    "placeholders": {
+      "energy": {
+        "type": "String"
+      }
+    }
+  },
+  "dietPlanGoalReached": "You've reached today's target.",
+  "dietPlanWeekTitle": "Weekly plan",
+  "dietPlanShuffle": "Shuffle plan",
+  "dietPlanNeedRecipes": "Add at least {count} recipes with nutrition info to get a weekly plan.",
+  "@dietPlanNeedRecipes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dietPlanPortion": "{grams} g",
+  "@dietPlanPortion": {
+    "placeholders": {
+      "grams": {
+        "type": "int"
+      }
+    }
+  },
+  "dietPlanDayTotal": "Day total",
+  "dietPlanDisclaimer": "Suggestions are built from your own recipes and goals and are not medical advice. If you are pregnant, have a medical condition or a history of disordered eating, talk to a doctor or dietitian first."
 }

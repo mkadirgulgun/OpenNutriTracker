@@ -80,6 +80,15 @@ class _RecipesPageState extends State<RecipesPage>
       appBar: AppBar(
         title: Text(S.of(context).recipesLabel),
         actions: [
+          Semantics(
+            identifier: 'recipes-diet-plan',
+            child: IconButton(
+              tooltip: S.of(context).dietPlanTitle,
+              icon: const Icon(Icons.event_note_outlined),
+              onPressed: () => Navigator.of(context)
+                  .pushNamed(NavigationOptions.dietPlanRoute),
+            ),
+          ),
           PopupMenuButton<_RecipesAction>(
             tooltip: S.of(context).addLabel,
             icon: const Icon(Icons.add),
