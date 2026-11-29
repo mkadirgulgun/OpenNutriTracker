@@ -1,0 +1,95 @@
+name: Build APK (personal)
+
+# Builds a release APK of this fork and publishes it as a GitHub Release, so
+# it can be downloaded and installed straight from a phone.
+on:
+  push:
+    branches:
+      - feature/diet-plan
+  workflow_dispatch:
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter + cache packages
+        uses: ./.github/actions/setup-flutter-cache
+
+      - name: Cache Gradle
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      # Keep the same debug signing key between runs so a new APK installs
+      # as an update over the old one (only used when no keystore secret).
+      - name: Cache debug signing key
+        uses: actions/cache@v6
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore-v1
+
+      - name: Signing key from secret (optional)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "No keystore secret; using the cached debug key."
+            exit 0
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > android/app/upload.jks
+          {
+            echo "storeFile=upload.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyPassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+          } > android/key.properties
+
+      - name: Write .env
+        uses: ./.github/actions/write-env-file
+        with:
+          sentry_dns: https://stub@sentry.io/0
+          supabase_project_url: ${{ secrets.SUPABASE_PROJECT_URL || 'https://stub.supabase.co' }}
+          supabase_project_anon_key: ${{ secrets.SUPABASE_PROJECT_ANON_KEY || 'ci-stub' }}
+
+      - run: flutter pub get
+      - run: dart run build_runner build --delete-conflicting-outputs
+      - run: flutter gen-l10n
+
+      - name: Test diet plan
+        run: flutter test test/features/diet_plan
+
+      - name: Build release APK
+        run: flutter build apk --flavor full --release
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(find build/app/outputs -name '*release*.apk' | head -n 1)
+          cp "$APK" OpenNutriTracker-diyet.apk
+          TAG="apk-${{ github.run_number }}"
+          gh release create "$TAG" OpenNutriTracker-diyet.apk \
+            --target "${{ github.sha }}" \
+            --title "Diyet Programı APK #${{ github.run_number }}" \
+            --notes "Telefona kurmak için OpenNutriTracker-diyet.apk dosyasını indir." \
+            --latest

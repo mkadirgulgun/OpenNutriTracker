@@ -100,7 +100,9 @@ android {
     }
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            // Personal sideload builds (see build-apk.yml): without a
+            // key.properties fall back to the debug key instead of failing.
+            signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug
         }
     }
 
