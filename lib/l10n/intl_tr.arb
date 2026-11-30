@@ -1367,5 +1367,13 @@
   "dietPlanNeedRecipes": "Haftalık plan için besin değerleri girilmiş en az {count} tarif ekle.",
   "dietPlanPortion": "{grams} g",
   "dietPlanDayTotal": "Gün toplamı",
-  "dietPlanDisclaimer": "Öneriler kendi tariflerin ve hedeflerine göre oluşturulur, tıbbi tavsiye değildir. Hamileysen, bir sağlık sorunun ya da yeme bozukluğu geçmişin varsa önce bir doktora veya diyetisyene danış."
+  "dietPlanDisclaimer": "Öneriler uygulamadaki hazır tariflerden ve kendi tariflerinden, hedeflerine göre oluşturulur; besin değerleri yaklaşıktır ve tıbbi tavsiye değildir. Hamileysen, bir sağlık sorunun ya da yeme bozukluğu geçmişin varsa önce bir doktora veya diyetisyene danış.",
+  "dietPlanHomeCardTitle": "Ne yesem?",
+  "dietPlanHomeCardSubtitle": "Hedefine göre öğün önerileri ve haftalık plan",
+  "dietPlanLogMeal": "Günlüğe ekle",
+  "dietPlanPortionHint": "Önerilen porsiyon: {grams} g",
+  "dietPlanYourPortion": "Senin porsiyonun: {grams} g",
+  "dietPlanIngredients": "Malzemeler",
+  "dietPlanIngredientsForServings": "Malzemeler ({count} porsiyon)",
+  "dietPlanSteps": "Yapılışı"
 }

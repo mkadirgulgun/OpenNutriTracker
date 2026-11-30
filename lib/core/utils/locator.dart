@@ -306,6 +306,7 @@ Future<void> initLocator() async {
       locator(),
       locator(),
       locator(),
+      locator(),
     ),
   );
   // Singleton so a unit change in Settings can refresh the live Trends page

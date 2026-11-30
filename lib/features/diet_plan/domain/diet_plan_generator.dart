@@ -47,9 +47,11 @@ class DietPlanGenerator {
 
   /// Recipes with a known, positive energy value and weight.
   List<RecipeEntity> usableRecipes(List<RecipeEntity> recipes) => recipes
-      .where((r) =>
-          r.totalWeightG > 0 &&
-          (r.aggregatedNutrimentsPer100.energyKcal100 ?? 0) > 0)
+      .where(
+        (r) =>
+            r.totalWeightG > 0 &&
+            (r.aggregatedNutrimentsPer100.energyKcal100 ?? 0) > 0,
+      )
       .toList();
 
   /// Generates [days] consecutive days starting at [startDay]. The same
@@ -103,10 +105,12 @@ class DietPlanGenerator {
       }
 
       previousDaySlots = todaySlots;
-      plan.add(DietPlanDayEntity(
-        day: start.add(Duration(days: d)),
-        meals: meals,
-      ));
+      plan.add(
+        DietPlanDayEntity(
+          day: start.add(Duration(days: d)),
+          meals: meals,
+        ),
+      );
     }
     return plan;
   }
@@ -125,8 +129,9 @@ class DietPlanGenerator {
   }) {
     if (remainingKcal < minRemainingKcalForSuggestion) return const [];
     final slotKcal = targets.kcalFor(type);
-    final targetKcal =
-        slotKcal > 0 && slotKcal < remainingKcal ? slotKcal : remainingKcal;
+    final targetKcal = slotKcal > 0 && slotKcal < remainingKcal
+        ? slotKcal
+        : remainingKcal;
     final proteinRatio = remainingProteinG > 0
         ? ((remainingProteinG * 4) / remainingKcal).clamp(0.0, 0.6)
         : targets.proteinEnergyRatio;

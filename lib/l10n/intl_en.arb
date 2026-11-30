@@ -1623,5 +1623,34 @@
     }
   },
   "dietPlanDayTotal": "Day total",
-  "dietPlanDisclaimer": "Suggestions are built from your own recipes and goals and are not medical advice. If you are pregnant, have a medical condition or a history of disordered eating, talk to a doctor or dietitian first."
+  "dietPlanDisclaimer": "Suggestions are built from the app's built-in recipes and your own, based on your goals. Nutrition values are approximate and this is not medical advice. If you are pregnant, have a medical condition or a history of disordered eating, talk to a doctor or dietitian first.",
+  "dietPlanHomeCardTitle": "What should I eat?",
+  "dietPlanHomeCardSubtitle": "Meal suggestions and a weekly plan for your goal",
+  "dietPlanLogMeal": "Add to diary",
+  "dietPlanPortionHint": "Suggested portion: {grams} g",
+  "@dietPlanPortionHint": {
+    "placeholders": {
+      "grams": {
+        "type": "int"
+      }
+    }
+  },
+  "dietPlanYourPortion": "Your portion: {grams} g",
+  "@dietPlanYourPortion": {
+    "placeholders": {
+      "grams": {
+        "type": "int"
+      }
+    }
+  },
+  "dietPlanIngredients": "Ingredients",
+  "dietPlanIngredientsForServings": "Ingredients ({count} servings)",
+  "@dietPlanIngredientsForServings": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dietPlanSteps": "Method"
 }

@@ -19,6 +19,9 @@ class DietPlanLoaded extends DietPlanState {
   final DailyTargetsEntity targets;
   final List<DietPlanDayEntity> plan;
   final int usableRecipeCount;
+
+  /// Ids of recipes stored in the user's own recipe list.
+  final Set<String> savedRecipeIds;
   final double consumedKcal;
   final double consumedProteinG;
   final IntakeTypeEntity nextMealType;
@@ -30,6 +33,7 @@ class DietPlanLoaded extends DietPlanState {
     required this.targets,
     required this.plan,
     required this.usableRecipeCount,
+    this.savedRecipeIds = const {},
     required this.consumedKcal,
     required this.consumedProteinG,
     required this.nextMealType,
@@ -45,16 +49,17 @@ class DietPlanLoaded extends DietPlanState {
 
   @override
   List<Object?> get props => [
-        targets,
-        plan,
-        usableRecipeCount,
-        consumedKcal,
-        consumedProteinG,
-        nextMealType,
-        suggestions,
-        kcalFloor,
-        isBelowFloor,
-      ];
+    targets,
+    plan,
+    usableRecipeCount,
+    savedRecipeIds,
+    consumedKcal,
+    consumedProteinG,
+    nextMealType,
+    suggestions,
+    kcalFloor,
+    isBelowFloor,
+  ];
 }
 
 class DietPlanFailed extends DietPlanState {

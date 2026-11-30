@@ -57,15 +57,15 @@ class _DietPlanScreenState extends State<DietPlanScreen> {
         bloc: _bloc,
         builder: (context, state) {
           return switch (state) {
-            DietPlanInitial() ||
-            DietPlanLoading() =>
-              const Center(child: CircularProgressIndicator()),
+            DietPlanInitial() || DietPlanLoading() => const Center(
+              child: CircularProgressIndicator(),
+            ),
             DietPlanFailed(:final message) => Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(Dimens.spacing24),
-                  child: Text(message, textAlign: TextAlign.center),
-                ),
+              child: Padding(
+                padding: const EdgeInsets.all(Dimens.spacing24),
+                child: Text(message, textAlign: TextAlign.center),
               ),
+            ),
             DietPlanLoaded() => _buildLoaded(context, state),
           };
         },
@@ -93,19 +93,23 @@ class _DietPlanScreenState extends State<DietPlanScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(s.dietPlanDailyTarget,
-                      style: theme.textTheme.labelLarge),
+                  Text(
+                    s.dietPlanDailyTarget,
+                    style: theme.textTheme.labelLarge,
+                  ),
                   const SizedBox(height: Dimens.spacing4),
                   Text(
                     EnergyDisplay.formatWithUnit(context, t.kcal),
                     style: theme.textTheme.headlineMedium,
                   ),
                   const SizedBox(height: Dimens.spacing4),
-                  Text(s.dietPlanMacroSummary(
-                    t.proteinG.round(),
-                    t.carbsG.round(),
-                    t.fatG.round(),
-                  )),
+                  Text(
+                    s.dietPlanMacroSummary(
+                      t.proteinG.round(),
+                      t.carbsG.round(),
+                      t.fatG.round(),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -115,8 +119,10 @@ class _DietPlanScreenState extends State<DietPlanScreen> {
             Card(
               color: theme.colorScheme.errorContainer,
               child: ListTile(
-                leading: Icon(Icons.warning_amber_rounded,
-                    color: theme.colorScheme.onErrorContainer),
+                leading: Icon(
+                  Icons.warning_amber_rounded,
+                  color: theme.colorScheme.onErrorContainer,
+                ),
                 title: Text(s.lowKcalWarningTitle),
                 subtitle: Text(s.lowKcalWarningBody(state.kcalFloor.round())),
               ),
@@ -133,7 +139,8 @@ class _DietPlanScreenState extends State<DietPlanScreen> {
           Text(
             state.remainingKcal >= 100
                 ? s.dietPlanRemaining(
-                    EnergyDisplay.formatWithUnit(context, state.remainingKcal))
+                    EnergyDisplay.formatWithUnit(context, state.remainingKcal),
+                  )
                 : s.dietPlanGoalReached,
             style: theme.textTheme.bodyMedium,
           ),
@@ -166,9 +173,11 @@ class _DietPlanScreenState extends State<DietPlanScreen> {
                 itemBuilder: (context, i) => Semantics(
                   identifier: 'diet-plan-day-$i',
                   child: ChoiceChip(
-                    label: Text(DateFormat.E(
-                      Localizations.localeOf(context).toLanguageTag(),
-                    ).format(state.plan[i].day)),
+                    label: Text(
+                      DateFormat.E(
+                        Localizations.localeOf(context).toLanguageTag(),
+                      ).format(state.plan[i].day),
+                    ),
                     selected: i == _selectedDay,
                     onSelected: (_) => setState(() => _selectedDay = i),
                   ),
@@ -186,15 +195,13 @@ class _DietPlanScreenState extends State<DietPlanScreen> {
             ),
             Padding(
               padding: const EdgeInsets.symmetric(
-                  horizontal: Dimens.spacing16, vertical: Dimens.spacing8),
+                horizontal: Dimens.spacing16,
+                vertical: Dimens.spacing8,
+              ),
               child: Text(
                 '${s.dietPlanDayTotal}: '
                 '${EnergyDisplay.formatWithUnit(context, selected.totalKcal)}'
-                ' · ${s.dietPlanMacroSummary(
-                  selected.totalProteinG.round(),
-                  selected.totalCarbsG.round(),
-                  selected.totalFatG.round(),
-                )}',
+                ' · ${s.dietPlanMacroSummary(selected.totalProteinG.round(), selected.totalCarbsG.round(), selected.totalFatG.round())}',
                 style: theme.textTheme.bodySmall,
               ),
             ),
@@ -202,8 +209,9 @@ class _DietPlanScreenState extends State<DietPlanScreen> {
           const SizedBox(height: Dimens.spacing16),
           Text(
             s.dietPlanDisclaimer,
-            style: theme.textTheme.bodySmall
-                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
         ],
       ),
@@ -231,8 +239,15 @@ class _DietPlanScreenState extends State<DietPlanScreen> {
           overflow: TextOverflow.ellipsis,
         ),
         subtitle: Text(subtitle),
-        trailing: const Icon(Icons.add_circle_outline_rounded),
-        onTap: () => _logMeal(context, meal),
+        trailing: Semantics(
+          identifier: 'diet-plan-log-${meal.recipe.id}',
+          child: IconButton(
+            tooltip: s.dietPlanLogMeal,
+            icon: const Icon(Icons.add_circle_outline_rounded),
+            onPressed: () => _logMeal(context, meal),
+          ),
+        ),
+        onTap: () => _showRecipe(context, meal),
       ),
     );
   }
@@ -253,8 +268,9 @@ class _DietPlanScreenState extends State<DietPlanScreen> {
                 icon: const Icon(Icons.menu_book_outlined),
                 label: Text(s.createRecipeTitle),
                 onPressed: () async {
-                  await Navigator.of(context)
-                      .pushNamed(NavigationOptions.recipeBuilderRoute);
+                  await Navigator.of(
+                    context,
+                  ).pushNamed(NavigationOptions.recipeBuilderRoute);
                   _bloc.add(const LoadDietPlanEvent());
                 },
               ),
@@ -270,17 +286,130 @@ class _DietPlanScreenState extends State<DietPlanScreen> {
   /// tile) and logs it through the normal diary pipeline.
   Future<void> _logMeal(BuildContext context, PlannedMealEntity meal) async {
     final config = await locator<GetConfigUsecase>().getConfig();
+    final recipe = await _bloc.ensureSaved(meal.recipe);
     if (!context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(S.of(context).dietPlanPortionHint(meal.portionG.round())),
+      ),
+    );
     await Navigator.of(context).pushNamed(
       NavigationOptions.mealDetailRoute,
       arguments: MealDetailScreenArguments(
-        meal.recipe.toMealEntity(),
+        recipe.toMealEntity(),
         meal.type,
         DateTime.now(),
         config.usesImperialFoodUnits,
       ),
     );
     _bloc.add(const LoadDietPlanEvent());
+  }
+
+  /// Bottom sheet with the full recipe: planned portion and its macros,
+  /// ingredients for the whole dish, and the steps.
+  Future<void> _showRecipe(BuildContext context, PlannedMealEntity meal) {
+    final s = S.of(context);
+    final theme = Theme.of(context);
+    final recipe = meal.recipe;
+    final servings = recipe.servingsCount;
+    final steps = recipe.description?.trim() ?? '';
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.75,
+        maxChildSize: 0.95,
+        builder: (context, controller) => ListView(
+          controller: controller,
+          padding: const EdgeInsets.fromLTRB(
+            Dimens.spacing16,
+            0,
+            Dimens.spacing16,
+            Dimens.spacing24,
+          ),
+          children: [
+            Text(recipe.name, style: theme.textTheme.headlineSmall),
+            if (recipe.tags.isNotEmpty) ...[
+              const SizedBox(height: Dimens.spacing8),
+              Wrap(
+                spacing: Dimens.spacing8,
+                children: [
+                  for (final t in recipe.tags)
+                    Chip(label: Text(t), visualDensity: VisualDensity.compact),
+                ],
+              ),
+            ],
+            const SizedBox(height: Dimens.spacing12),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(Dimens.spacing12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.dietPlanYourPortion(meal.portionG.round()),
+                      style: theme.textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: Dimens.spacing4),
+                    Text(
+                      EnergyDisplay.formatWithUnit(context, meal.kcal),
+                      style: theme.textTheme.headlineSmall,
+                    ),
+                    Text(
+                      s.dietPlanMacroSummary(
+                        meal.proteinG.round(),
+                        meal.carbsG.round(),
+                        meal.fatG.round(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: Dimens.spacing16),
+            Text(
+              servings != null && servings > 0
+                  ? s.dietPlanIngredientsForServings(servings)
+                  : s.dietPlanIngredients,
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: Dimens.spacing4),
+            for (final i in recipe.ingredients)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: Dimens.spacing4),
+                child: Row(
+                  children: [
+                    const Text('•  '),
+                    Expanded(child: Text(i.snapshotMeal.name ?? '')),
+                    Text('${i.convertedAmountG.round()} g'),
+                  ],
+                ),
+              ),
+            if (steps.isNotEmpty) ...[
+              const SizedBox(height: Dimens.spacing16),
+              Text(s.dietPlanSteps, style: theme.textTheme.titleMedium),
+              const SizedBox(height: Dimens.spacing4),
+              Text(steps, style: theme.textTheme.bodyMedium),
+            ],
+            const SizedBox(height: Dimens.spacing24),
+            Semantics(
+              identifier: 'diet-plan-sheet-log',
+              child: FilledButton.icon(
+                icon: const Icon(Icons.add_rounded),
+                label: Text(s.dietPlanLogMeal),
+                onPressed: () {
+                  Navigator.of(sheetContext).pop();
+                  _logMeal(this.context, meal);
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   String _mealLabel(BuildContext context, IntakeTypeEntity type) {

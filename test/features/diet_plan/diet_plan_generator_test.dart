@@ -83,7 +83,10 @@ void main() {
     });
 
     test('builds 7 days with one meal per slot and no same-day repeats', () {
-      final recipes = List.generate(8, (i) => _recipe('r$i', kcal100: 100.0 + i * 20));
+      final recipes = List.generate(
+        8,
+        (i) => _recipe('r$i', kcal100: 100.0 + i * 20),
+      );
       final plan = generator.generatePlan(
         recipes: recipes,
         targets: _targets,
@@ -92,15 +95,20 @@ void main() {
       expect(plan, hasLength(7));
       expect(plan.first.day, DateTime(2026, 1, 5));
       for (final day in plan) {
-        expect(day.meals.map((m) => m.type).toList(),
-            DietPlanGenerator.slotOrder);
+        expect(
+          day.meals.map((m) => m.type).toList(),
+          DietPlanGenerator.slotOrder,
+        );
         final ids = day.meals.map((m) => m.recipe.id).toSet();
         expect(ids, hasLength(day.meals.length));
       }
     });
 
     test('is deterministic for a seed and changes with another seed', () {
-      final recipes = List.generate(10, (i) => _recipe('r$i', kcal100: 120.0 + i * 10));
+      final recipes = List.generate(
+        10,
+        (i) => _recipe('r$i', kcal100: 120.0 + i * 10),
+      );
       List<String> ids(int seed) => generator
           .generatePlan(
             recipes: recipes,
@@ -112,7 +120,9 @@ void main() {
           .toList();
       expect(ids(1), ids(1));
       expect(
-        [for (var s = 2; s < 8; s++) ids(s)].any((x) => x.join() != ids(1).join()),
+        [
+          for (var s = 2; s < 8; s++) ids(s),
+        ].any((x) => x.join() != ids(1).join()),
         isTrue,
       );
     });
