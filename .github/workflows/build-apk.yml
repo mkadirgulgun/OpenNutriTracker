@@ -75,8 +75,8 @@ jobs:
       - run: dart run build_runner build --delete-conflicting-outputs
       - run: flutter gen-l10n
 
-      - name: Test diet plan
-        run: flutter test test/features/diet_plan
+      - name: Test diet plan and program
+        run: flutter test test/features/diet_plan test/features/program
 
       - name: Build release APK
         run: flutter build apk --flavor full --release

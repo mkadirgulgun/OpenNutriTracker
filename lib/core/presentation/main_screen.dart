@@ -12,6 +12,7 @@ import 'package:opennutritracker/core/presentation/widgets/home_appbar.dart';
 import 'package:opennutritracker/features/home/home_page.dart';
 import 'package:opennutritracker/core/presentation/widgets/main_appbar.dart';
 import 'package:opennutritracker/features/profile/profile_page.dart';
+import 'package:opennutritracker/features/program/presentation/program_page.dart';
 import 'package:opennutritracker/features/trends/presentation/trends_page.dart';
 import 'package:opennutritracker/generated/l10n.dart';
 
@@ -106,12 +107,15 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       const DiaryPage(),
       const TrendsPage(),
       const ProfilePage(),
+      // Appended (not inserted) so existing tab indexes keep their meaning.
+      const ProgramPage(),
     ];
     _appbarPages = [
       const HomeAppbar(),
       MainAppbar(title: S.of(context).diaryLabel, iconData: Icons.book),
       MainAppbar(title: S.of(context).trendsLabel, iconData: Icons.insights),
       MainAppbar(title: S.of(context).youLabel, iconData: Icons.account_circle),
+      const MainAppbar(title: 'Programım', iconData: Icons.event_note),
     ];
     super.didChangeDependencies();
   }
@@ -173,6 +177,16 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
               onTap: _setPage,
             ),
             const SizedBox(width: 64), // notch gap for the centre Add FAB
+            _NavItem(
+              id: 'nav-program',
+              icon: Icons.event_note_outlined,
+              selectedIcon: Icons.event_note_rounded,
+              label: 'Program',
+              index: 4,
+              selectedIndex: _selectedPageIndex,
+              palette: palette,
+              onTap: _setPage,
+            ),
             _NavItem(
               id: 'nav-trends',
               icon: Icons.insights_outlined,
