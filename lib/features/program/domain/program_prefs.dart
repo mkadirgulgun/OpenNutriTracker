@@ -11,6 +11,16 @@ class ProgramPrefs {
   final int daysPerWeek;
   final int seed;
 
+  /// Goal chosen in the program setup. Null target = not asked yet.
+  final double? targetKg;
+
+  /// Null = "healthy pace" (no deadline).
+  final DateTime? targetDate;
+
+  /// Weight and day when the current goal was set (journey start).
+  final double? startKg;
+  final DateTime? startDate;
+
   const ProgramPrefs({
     this.configured = false,
     this.tools = const {KitchenTool.stove},
@@ -19,6 +29,10 @@ class ProgramPrefs {
     this.level = TrainingLevel.beginner,
     this.daysPerWeek = 3,
     this.seed = 0,
+    this.targetKg,
+    this.targetDate,
+    this.startKg,
+    this.startDate,
   });
 
   ProgramPrefs copyWith({
@@ -29,6 +43,10 @@ class ProgramPrefs {
     TrainingLevel? level,
     int? daysPerWeek,
     int? seed,
+    double? targetKg,
+    DateTime? Function()? targetDate,
+    double? startKg,
+    DateTime? startDate,
   }) =>
       ProgramPrefs(
         configured: configured ?? this.configured,
@@ -38,6 +56,10 @@ class ProgramPrefs {
         level: level ?? this.level,
         daysPerWeek: daysPerWeek ?? this.daysPerWeek,
         seed: seed ?? this.seed,
+        targetKg: targetKg ?? this.targetKg,
+        targetDate: targetDate != null ? targetDate() : this.targetDate,
+        startKg: startKg ?? this.startKg,
+        startDate: startDate ?? this.startDate,
       );
 }
 
@@ -59,6 +81,10 @@ class ProgramPrefsStore {
           TrainingLevel.beginner),
       daysPerWeek: (sp.getInt('${_p}days') ?? 3).clamp(2, 6),
       seed: sp.getInt('${_p}seed') ?? 0,
+      targetKg: sp.getDouble('${_p}targetKg'),
+      targetDate: _date(sp.getInt('${_p}targetDate')),
+      startKg: sp.getDouble('${_p}startKg'),
+      startDate: _date(sp.getInt('${_p}startDate')),
     );
   }
 
@@ -72,6 +98,30 @@ class ProgramPrefsStore {
     await sp.setString('${_p}level', prefs.level.name);
     await sp.setInt('${_p}days', prefs.daysPerWeek);
     await sp.setInt('${_p}seed', prefs.seed);
+    await _setDouble(sp, '${_p}targetKg', prefs.targetKg);
+    await _setInt(sp, '${_p}targetDate', prefs.targetDate?.millisecondsSinceEpoch);
+    await _setDouble(sp, '${_p}startKg', prefs.startKg);
+    await _setInt(sp, '${_p}startDate', prefs.startDate?.millisecondsSinceEpoch);
+  }
+
+  static DateTime? _date(int? ms) =>
+      ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+
+  static Future<void> _setDouble(
+      SharedPreferences sp, String key, double? v) async {
+    if (v == null) {
+      await sp.remove(key);
+    } else {
+      await sp.setDouble(key, v);
+    }
+  }
+
+  static Future<void> _setInt(SharedPreferences sp, String key, int? v) async {
+    if (v == null) {
+      await sp.remove(key);
+    } else {
+      await sp.setInt(key, v);
+    }
   }
 
   static T _byName<T extends Enum>(List<T> values, String? name, T fallback) {

@@ -4,92 +4,50 @@ import 'package:flutter/material.dart';
 import 'package:opennutritracker/core/domain/entity/config_entity.dart';
 import 'package:opennutritracker/core/domain/entity/intake_type_entity.dart';
 import 'package:opennutritracker/core/domain/entity/user_entity.dart';
-import 'package:opennutritracker/core/domain/entity/user_weight_goal_entity.dart';
+import 'package:opennutritracker/core/domain/entity/weight_log_entity.dart';
 import 'package:opennutritracker/core/domain/usecase/get_config_usecase.dart';
-import 'package:opennutritracker/core/domain/usecase/get_kcal_goal_usecase.dart';
 import 'package:opennutritracker/core/domain/usecase/get_macro_goal_usecase.dart';
 import 'package:opennutritracker/core/domain/usecase/get_user_usecase.dart';
-import 'package:opennutritracker/core/styles/dimens.dart';
+import 'package:opennutritracker/core/domain/usecase/get_weight_log_usecase.dart';
 import 'package:opennutritracker/core/utils/calc/calorie_goal_calc.dart';
 import 'package:opennutritracker/core/utils/locator.dart';
 import 'package:opennutritracker/core/utils/navigation_options.dart';
-import 'package:opennutritracker/features/program/data/kitchen_tool.dart';
-import 'package:opennutritracker/features/program/data/meal_library.dart';
+import 'package:opennutritracker/features/program/domain/goal_planner.dart';
 import 'package:opennutritracker/features/program/domain/meal_plan_generator.dart';
 import 'package:opennutritracker/features/program/domain/program_prefs.dart';
-import 'package:opennutritracker/features/program/domain/weight_projection.dart';
 import 'package:opennutritracker/features/program/domain/workout_plan_generator.dart';
 import 'package:opennutritracker/features/program/presentation/program_setup_screen.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:opennutritracker/features/program/presentation/program_style.dart';
+import 'package:opennutritracker/features/program/presentation/widgets/exercise_sheet.dart';
+import 'package:opennutritracker/features/program/presentation/widgets/goal_chart.dart';
+import 'package:opennutritracker/features/program/presentation/widgets/meal_sheet.dart';
 
-const _dayNames = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
-const _dayNamesLong = [
-  'Pazartesi',
-  'Salı',
-  'Çarşamba',
-  'Perşembe',
-  'Cuma',
-  'Cumartesi',
-  'Pazar',
-];
-
-String _slotLabel(IntakeTypeEntity t) => switch (t) {
-      IntakeTypeEntity.breakfast => 'Kahvaltı',
-      IntakeTypeEntity.lunch => 'Öğle',
-      IntakeTypeEntity.dinner => 'Akşam',
-      IntakeTypeEntity.snack => 'Ara öğün',
-    };
-
-const _monthNames = [
-  'Ocak',
-  'Şubat',
-  'Mart',
-  'Nisan',
-  'Mayıs',
-  'Haziran',
-  'Temmuz',
-  'Ağustos',
-  'Eylül',
-  'Ekim',
-  'Kasım',
-  'Aralık',
-];
-
-String _dateTr(DateTime d) => '${d.day} ${_monthNames[d.month - 1]} ${d.year}';
-String _kg(double v) => v.toStringAsFixed(1).replaceAll('.', ',');
-
-String _servingsLabel(double s) {
-  if (s == 1) return '1 porsiyon';
-  final text = s == s.roundToDouble()
-      ? s.toStringAsFixed(0)
-      : s.toStringAsFixed(2).replaceAll(RegExp(r'0$'), '').replaceAll('.', ',');
-  return '$text porsiyon';
-}
-
-class _ProgramData {
+class _Inputs {
   final UserEntity user;
   final double tdee;
-  final double kcal;
-  final bool raisedToFloor;
-  final double proteinG;
-  final double carbsG;
-  final double fatG;
+  final double floor;
   final Map<IntakeTypeEntity, double> shares;
+  final List<WeightLogEntity> weighIns;
+  final GetMacroGoalUsecase macros;
 
-  const _ProgramData({
+  const _Inputs({
     required this.user,
     required this.tdee,
-    required this.kcal,
-    required this.raisedToFloor,
-    required this.proteinG,
-    required this.carbsG,
-    required this.fatG,
+    required this.floor,
     required this.shares,
+    required this.weighIns,
+    required this.macros,
   });
 }
 
-/// Bottom-nav tab: an automatic weekly menu (from built-in Turkish meals
-/// the user can cook with their kitchen) and a weekly workout program.
+class _Macros {
+  final double protein;
+  final double carbs;
+  final double fat;
+  const _Macros(this.protein, this.carbs, this.fat);
+}
+
+/// Bottom-nav "Program" tab: goal header, then Menü / Antrenman / İlerleme.
 class ProgramPage extends StatefulWidget {
   const ProgramPage({super.key});
 
@@ -100,9 +58,11 @@ class ProgramPage extends StatefulWidget {
 class _ProgramPageState extends State<ProgramPage> {
   final _store = ProgramPrefsStore();
   ProgramPrefs? _prefs;
-  _ProgramData? _data;
+  _Inputs? _in;
+  _Macros? _macros;
   Object? _error;
-  int _selectedDay = DateTime.now().weekday - 1;
+  int _menuDay = DateTime.now().weekday - 1;
+  int _workoutDay = DateTime.now().weekday - 1;
 
   @override
   void initState() {
@@ -115,34 +75,60 @@ class _ProgramPageState extends State<ProgramPage> {
       final prefs = await _store.load();
       final user = await locator<GetUserUsecase>().getUserData();
       final config = await locator<GetConfigUsecase>().getConfig();
-      final goal = await locator<GetKcalGoalUsecase>().getKcalGoal(userEntity: user);
-      final floor = CalorieGoalCalc.recommendedDailyKcalFloor(
-        gender: user.gender,
-        caloriesProfile: user.caloriesProfile,
-      );
-      // Never plan a menu below the recommended minimum intake.
-      final kcal = max(goal, floor);
-      final macros = locator<GetMacroGoalUsecase>();
-      final data = _ProgramData(
+      List<WeightLogEntity> weighIns;
+      try {
+        weighIns = await locator<GetWeightLogUsecase>().getAllEntries();
+      } catch (_) {
+        weighIns = const [];
+      }
+      final inputs = _Inputs(
         user: user,
         tdee: CalorieGoalCalc.getTdee(user),
-        kcal: kcal,
-        raisedToFloor: goal < floor,
-        proteinG: await macros.getProteinsGoal(kcal),
-        carbsG: await macros.getCarbsGoal(kcal),
-        fatG: await macros.getFatsGoal(kcal),
+        floor: CalorieGoalCalc.recommendedDailyKcalFloor(
+          gender: user.gender,
+          caloriesProfile: user.caloriesProfile,
+        ),
         shares: _shares(config.mealKcalSharesPct),
+        weighIns: weighIns,
+        macros: locator<GetMacroGoalUsecase>(),
       );
       if (!mounted) return;
       setState(() {
         _prefs = prefs;
-        _data = data;
+        _in = inputs;
         _error = null;
       });
+      await _refreshMacros();
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
   }
+
+  Future<void> _refreshMacros() async {
+    final prefs = _prefs;
+    final inputs = _in;
+    if (prefs == null || inputs == null || !prefs.configured) return;
+    final kcal = _plan(prefs, inputs).planKcal;
+    final m = _Macros(
+      await inputs.macros.getProteinsGoal(kcal),
+      await inputs.macros.getCarbsGoal(kcal),
+      await inputs.macros.getFatsGoal(kcal),
+    );
+    if (mounted) setState(() => _macros = m);
+  }
+
+  GoalPlan _plan(ProgramPrefs prefs, _Inputs inputs) => GoalPlan.compute(
+        currentKg: inputs.user.weightKG,
+        targetKg: prefs.targetKg ??
+            inputs.user.targetWeightKg ??
+            inputs.user.weightKG,
+        tdeeKcal: inputs.tdee,
+        exerciseKcalPerWeek: prefs.daysPerWeek *
+            GoalPlan.sessionKcal(prefs.level, inputs.user.weightKG),
+        floorKcal: inputs.floor,
+        now: DateTime.now(),
+        targetDate: prefs.targetDate,
+      );
 
   static Map<IntakeTypeEntity, double> _shares(Map<String, int> pct) {
     final raw = {
@@ -157,13 +143,22 @@ class _ProgramPageState extends State<ProgramPage> {
   }
 
   Future<void> _openSetup() async {
-    final current = _prefs ?? const ProgramPrefs();
+    final inputs = _in;
+    if (inputs == null) return;
     final result = await Navigator.of(context).push<ProgramPrefs>(
-      MaterialPageRoute(builder: (_) => ProgramSetupScreen(initial: current)),
+      MaterialPageRoute(
+        builder: (_) => ProgramSetupScreen(
+          initial: _prefs ?? const ProgramPrefs(),
+          currentKg: inputs.user.weightKG,
+          preview: (draft) => _plan(draft, inputs),
+        ),
+      ),
     );
     if (result == null) return;
     await _store.save(result);
-    if (mounted) setState(() => _prefs = result);
+    if (!mounted) return;
+    setState(() => _prefs = result);
+    await _refreshMacros();
   }
 
   Future<void> _shuffle() async {
@@ -177,33 +172,831 @@ class _ProgramPageState extends State<ProgramPage> {
     if (_error != null) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(Dimens.spacing24),
-          child: Text('Program yüklenemedi: $_error', textAlign: TextAlign.center),
+          padding: const EdgeInsets.all(24),
+          child: Text('Program yüklenemedi: $_error',
+              textAlign: TextAlign.center),
         ),
       );
     }
     final prefs = _prefs;
-    final data = _data;
-    if (prefs == null || data == null) {
+    final inputs = _in;
+    if (prefs == null || inputs == null) {
       return const Center(child: CircularProgressIndicator());
     }
     if (!prefs.configured) return _welcome(context);
 
+    final plan = _plan(prefs, inputs);
     return DefaultTabController(
-      length: 2,
-      child: Column(
-        children: [
-          const TabBar(
-            tabs: [
-              Tab(icon: Icon(Icons.restaurant_menu), text: 'Diyet'),
-              Tab(icon: Icon(Icons.fitness_center), text: 'Egzersiz'),
+      length: 3,
+      child: NestedScrollView(
+        headerSliverBuilder: (context, _) => [
+          SliverToBoxAdapter(child: _hero(context, prefs, inputs, plan)),
+          SliverToBoxAdapter(child: _tabs(context)),
+        ],
+        body: TabBarView(
+          children: [
+            _menuTab(context, prefs, inputs, plan),
+            _workoutTab(context, prefs, plan),
+            _progressTab(context, prefs, inputs, plan),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------- Header
+
+  Widget _hero(BuildContext context, ProgramPrefs prefs, _Inputs inputs,
+      GoalPlan plan) {
+    final theme = Theme.of(context);
+    final start = prefs.startKg ?? inputs.user.weightKG;
+    final total = (start - plan.targetKg).abs();
+    final done = total < 0.1
+        ? 1.0
+        : ((start - plan.currentKg) / (start - plan.targetKg))
+            .clamp(0.0, 1.0)
+            .toDouble();
+    const white = Colors.white;
+    final String line2;
+    if (plan.weeks == 0) {
+      line2 = 'Hedefindesin! Şimdi koru.';
+    } else if (plan.reachable) {
+      line2 = '${ProgramStyle.date(plan.reachDate!)} · ${plan.weeks} hafta';
+    } else {
+      line2 = 'Hedefini Ayarla\'dan gözden geçir';
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: ProgramStyle.heroGradient,
+          borderRadius: BorderRadius.circular(24),
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 18, 14, 18),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('HEDEFİN',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                          color: white.withValues(alpha: 0.85),
+                          letterSpacing: 1.2)),
+                  const SizedBox(height: 4),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '${ProgramStyle.kg(plan.currentKg)} → ${ProgramStyle.kg(plan.targetKg)} kg',
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                          color: white, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(line2,
+                      style:
+                          theme.textTheme.bodyMedium?.copyWith(color: white)),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _heroPill(Icons.local_fire_department_rounded,
+                          '${ProgramStyle.kcal(plan.planKcal)} kcal/gün'),
+                      Semantics(
+                        identifier: 'program-settings',
+                        child: _heroPill(Icons.tune_rounded, 'Ayarla',
+                            onTap: _openSetup),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 88,
+              height: 88,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  SizedBox(
+                    width: 88,
+                    height: 88,
+                    child: CircularProgressIndicator(
+                      value: done,
+                      strokeWidth: 9,
+                      strokeCap: StrokeCap.round,
+                      color: white,
+                      backgroundColor: white.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('%${(done * 100).round()}',
+                          style: theme.textTheme.titleLarge?.copyWith(
+                              color: white, fontWeight: FontWeight.w800)),
+                      Text('tamam',
+                          style: theme.textTheme.labelSmall
+                              ?.copyWith(color: white)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _heroPill(IconData icon, String text, {VoidCallback? onTap}) {
+    return Material(
+      color: Colors.white.withValues(alpha: 0.2),
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: Colors.white),
+              const SizedBox(width: 4),
+              Text(text,
+                  style: const TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.w600)),
             ],
           ),
-          Expanded(
-            child: TabBarView(
+        ),
+      ),
+    );
+  }
+
+  Widget _tabs(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      child: Container(
+        height: 48,
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: TabBar(
+          dividerColor: Colors.transparent,
+          indicatorSize: TabBarIndicatorSize.tab,
+          indicatorPadding: const EdgeInsets.all(4),
+          indicator: BoxDecoration(
+            color: scheme.primary,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          labelColor: scheme.onPrimary,
+          unselectedLabelColor: scheme.onSurfaceVariant,
+          labelStyle: const TextStyle(fontWeight: FontWeight.w700),
+          tabs: const [
+            Tab(text: 'Menü'),
+            Tab(text: 'Antrenman'),
+            Tab(text: 'İlerleme'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _welcome(BuildContext context) {
+    final theme = Theme.of(context);
+    const features = [
+      (
+        Icons.restaurant_menu_rounded,
+        Color(0xFFF59E0B),
+        'Mutfağına göre haftalık Türk mutfağı menüsü'
+      ),
+      (
+        Icons.fitness_center_rounded,
+        Color(0xFF3B82F6),
+        'Evde ya da salonda haftalık antrenman'
+      ),
+      (
+        Icons.show_chart_rounded,
+        Color(0xFF059669),
+        'Hangi tarihte kaç kilo olacağını gösteren grafik'
+      ),
+    ];
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            gradient: ProgramStyle.heroGradient,
+            borderRadius: BorderRadius.circular(28),
+          ),
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
+              const Icon(Icons.auto_awesome_rounded,
+                  size: 56, color: Colors.white),
+              const SizedBox(height: 12),
+              Text(
+                'Sana özel diyet ve antrenman',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.headlineSmall?.copyWith(
+                    color: Colors.white, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Hedef kilonu ve süreni seç; menün ve antrenmanın otomatik hazırlansın.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white),
+              ),
+              const SizedBox(height: 20),
+              Semantics(
+                identifier: 'program-start',
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: const Color(0xFF047857),
+                    minimumSize: const Size.fromHeight(52),
+                  ),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text('Başlayalım'),
+                  onPressed: _openSetup,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        for (final (icon, color, text) in features)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
               children: [
-                _dietTab(context, prefs, data),
-                _workoutTab(context, prefs, data),
+                IconBadge(icon: icon, color: color, size: 40),
+                const SizedBox(width: 12),
+                Expanded(child: Text(text, style: theme.textTheme.bodyLarge)),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  // --------------------------------------------------------------- Menü
+
+  Widget _menuTab(BuildContext context, ProgramPrefs prefs, _Inputs inputs,
+      GoalPlan plan) {
+    final theme = Theme.of(context);
+    final now = DateTime.now();
+    final monday = DateTime(now.year, now.month, now.day)
+        .subtract(Duration(days: now.weekday - 1));
+    final macros = _macros;
+    final week = const MealPlanGenerator().generate(
+      dailyKcal: plan.planKcal,
+      dailyProteinG: macros?.protein ?? plan.planKcal * 0.2 / 4,
+      shares: inputs.shares,
+      tools: prefs.tools,
+      vegetarian: prefs.vegetarian,
+      startDay: monday,
+      seed: prefs.seed,
+    );
+    final day = week[_menuDay.clamp(0, week.length - 1)];
+
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          _dayStrip(
+            context,
+            selected: _menuDay,
+            dates: [for (final d in week) d.day],
+            colorFor: (_) => const Color(0xFF059669),
+            onTap: (i) => setState(() => _menuDay = i),
+          ),
+          const SizedBox(height: 12),
+          SoftCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(ProgramStyle.kcal(day.kcal),
+                        style: theme.textTheme.headlineMedium
+                            ?.copyWith(fontWeight: FontWeight.w800)),
+                    const SizedBox(width: 6),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                          '/ ${ProgramStyle.kcal(plan.planKcal)} kcal',
+                          style: theme.textTheme.bodyMedium),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                _macroBar(context, 'Protein', day.proteinG, macros?.protein,
+                    const Color(0xFF3B82F6)),
+                _macroBar(context, 'Karbonhidrat', day.carbsG, macros?.carbs,
+                    const Color(0xFFF59E0B)),
+                _macroBar(context, 'Yağ', day.fatG, macros?.fat,
+                    const Color(0xFFEC4899)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (day.meals.isEmpty)
+            const SoftCard(
+              child: Text(
+                  'Bu seçimlerle uygun tarif yok. Ayarla\'dan mutfak seçimini genişlet.'),
+            ),
+          for (final m in day.meals)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _mealCard(context, m, prefs),
+            ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.shuffle_rounded),
+                  label: const Text('Menüyü yenile'),
+                  onPressed: _shuffle,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.menu_book_rounded),
+                  label: const Text('Tariflerimle'),
+                  onPressed: () => Navigator.of(context)
+                      .pushNamed(NavigationOptions.dietPlanRoute),
+                ),
+              ),
+            ],
+          ),
+          _footnote(context,
+              'Kaloriler yaklaşıktır, tıbbi tavsiye değildir. Hamilelik, kronik hastalık ya da yeme bozukluğu geçmişinde önce doktora veya diyetisyene danış.'),
+        ],
+      ),
+    );
+  }
+
+  Widget _macroBar(BuildContext context, String label, double value,
+      double? target, Color color) {
+    final theme = Theme.of(context);
+    final ratio = target == null || target <= 0
+        ? 0.0
+        : (value / target).clamp(0.0, 1.0).toDouble();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(label, style: theme.textTheme.labelLarge),
+              const Spacer(),
+              Text(
+                target == null
+                    ? '${value.round()} g'
+                    : '${value.round()} / ${target.round()} g',
+                style: theme.textTheme.labelMedium,
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: ratio,
+              minHeight: 8,
+              color: color,
+              backgroundColor: color.withValues(alpha: 0.15),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _mealCard(
+      BuildContext context, PlannedBuiltInMeal m, ProgramPrefs prefs) {
+    final theme = Theme.of(context);
+    final color = ProgramStyle.slotColor(m.slot);
+    return SoftCard(
+      onTap: () => showMealSheet(context, m, prefs.tools),
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          IconBadge(
+              icon: ProgramStyle.slotIcon(m.slot), color: color, size: 52),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(ProgramStyle.slotLabel(m.slot).toUpperCase(),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                        color: color,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1)),
+                const SizedBox(height: 2),
+                Text(m.meal.name,
+                    style: theme.textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    InfoPill(
+                        icon: Icons.local_fire_department_rounded,
+                        text: '${m.kcal.round()} kcal',
+                        color: const Color(0xFFEF4444)),
+                    InfoPill(
+                        icon: Icons.restaurant_rounded,
+                        text: ProgramStyle.servings(m.servings),
+                        color: color),
+                    InfoPill(
+                        icon: Icons.timer_outlined,
+                        text: '${m.meal.minutes} dk',
+                        color: theme.colorScheme.onSurfaceVariant),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Icon(Icons.chevron_right_rounded,
+              color: theme.colorScheme.onSurfaceVariant),
+        ],
+      ),
+    );
+  }
+
+  // ----------------------------------------------------------- Antrenman
+
+  Widget _workoutTab(BuildContext context, ProgramPrefs prefs, GoalPlan plan) {
+    final theme = Theme.of(context);
+    final week = const WorkoutPlanGenerator().generate(
+      place: prefs.place,
+      level: prefs.level,
+      daysPerWeek: prefs.daysPerWeek,
+      goal: plan.direction,
+      seed: prefs.seed,
+    );
+    final now = DateTime.now();
+    final monday = DateTime(now.year, now.month, now.day)
+        .subtract(Duration(days: now.weekday - 1));
+    final day = week[_workoutDay.clamp(0, 6)];
+    final mainColor = day.isRest
+        ? const Color(0xFF64748B)
+        : ProgramStyle.groupColor(day.exercises.first.exercise.group);
+
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          _dayStrip(
+            context,
+            selected: _workoutDay,
+            dates: [for (var i = 0; i < 7; i++) monday.add(Duration(days: i))],
+            colorFor: (i) => week[i].isRest
+                ? null
+                : ProgramStyle.groupColor(
+                    week[i].exercises.first.exercise.group),
+            onTap: (i) => setState(() => _workoutDay = i),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(colors: [
+                mainColor,
+                Color.lerp(mainColor, Colors.black, 0.25)!,
+              ]),
+              borderRadius: BorderRadius.circular(22),
+            ),
+            padding: const EdgeInsets.all(18),
+            child: Row(
+              children: [
+                Icon(
+                    day.isRest
+                        ? Icons.bedtime_rounded
+                        : Icons.fitness_center_rounded,
+                    color: Colors.white,
+                    size: 40),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(ProgramStyle.dayLong[day.weekday - 1],
+                          style: theme.textTheme.labelLarge
+                              ?.copyWith(color: Colors.white70)),
+                      Text(day.title,
+                          style: theme.textTheme.titleLarge?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800)),
+                      Text(
+                        day.isRest
+                            ? (day.note ?? '')
+                            : '${day.exercises.length} hareket · ~40 dk · ${prefs.place.label}',
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (!day.isRest && day.note != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                children: [
+                  const Icon(Icons.tips_and_updates_rounded,
+                      color: Color(0xFFF59E0B), size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                      child:
+                          Text(day.note!, style: theme.textTheme.bodySmall)),
+                ],
+              ),
+            ),
+          for (var i = 0; i < day.exercises.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _exerciseCard(context, i + 1, day.exercises[i]),
+            ),
+          if (!day.isRest)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.shuffle_rounded),
+              label: const Text('Hareketleri değiştir'),
+              onPressed: _shuffle,
+            ),
+          _footnote(context,
+              'Kalp, tansiyon, eklem ya da bel sorunun varsa önce doktoruna danış. Ağrı, baş dönmesi ya da göğüs ağrısında hemen dur.'),
+        ],
+      ),
+    );
+  }
+
+  Widget _exerciseCard(BuildContext context, int n, PlannedExercise e) {
+    final theme = Theme.of(context);
+    final color = ProgramStyle.groupColor(e.exercise.group);
+    return SoftCard(
+      onTap: () => showExerciseSheet(context, e),
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            child: Text('$n',
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 18)),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(e.name,
+                    style: theme.textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    InfoPill(
+                        icon: ProgramStyle.groupIcon(e.exercise.group),
+                        text: '${e.sets} × ${e.dose}',
+                        color: color),
+                    InfoPill(
+                        icon: Icons.hourglass_bottom_rounded,
+                        text: '${e.restSeconds} sn mola',
+                        color: theme.colorScheme.onSurfaceVariant),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Icon(Icons.play_circle_fill_rounded, color: color, size: 30),
+        ],
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------ İlerleme
+
+  Widget _progressTab(BuildContext context, ProgramPrefs prefs,
+      _Inputs inputs, GoalPlan plan) {
+    final theme = Theme.of(context);
+    final now = DateTime.now();
+    final start = prefs.startKg ?? inputs.user.weightKG;
+    final startDate = prefs.startDate ?? now;
+    final weighIns = inputs.weighIns
+        .where((w) =>
+            !w.date.isBefore(startDate.subtract(const Duration(days: 1))))
+        .toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
+    final remaining = (plan.targetKg - plan.currentKg).abs();
+
+    String? banner;
+    if (!plan.reachable && plan.weeks != 0) {
+      banner =
+          'Bu hedef için güvenli bir plan çıkmadı. Ayarla\'dan hedefini ya da süreni değiştir.';
+    } else if (plan.slowedDown && plan.requestedDate != null) {
+      banner =
+          '${ProgramStyle.date(plan.requestedDate!)} hedefi sağlıklı hızdan fazlaydı; plan güvenli hıza göre ayarlandı.';
+    }
+
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          if (banner != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.info_rounded, color: Color(0xFFD97706)),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(banner)),
+                  ],
+                ),
+              ),
+            ),
+          SoftCard(
+            padding: const EdgeInsets.fromLTRB(8, 16, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: Text('Kilo yolculuğun',
+                      style: theme.textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700)),
+                ),
+                const SizedBox(height: 12),
+                GoalChart(
+                  plan: plan,
+                  now: now,
+                  startKg: start,
+                  startDate: startDate,
+                  weighIns: [for (final w in weighIns) (w.date, w.weightKg)],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 2.1,
+            children: [
+              _stat(context, 'Başlangıç', '${ProgramStyle.kg(start)} kg',
+                  Icons.outlined_flag_rounded, const Color(0xFF64748B)),
+              _stat(context, 'Şu an', '${ProgramStyle.kg(plan.currentKg)} kg',
+                  Icons.monitor_weight_rounded, const Color(0xFF0EA5E9)),
+              _stat(context, 'Hedef', '${ProgramStyle.kg(plan.targetKg)} kg',
+                  Icons.flag_rounded, const Color(0xFF059669)),
+              _stat(context, 'Kalan', '${ProgramStyle.kg(remaining)} kg',
+                  Icons.trending_flat_rounded, const Color(0xFFF59E0B)),
+              _stat(
+                  context,
+                  'Haftalık',
+                  plan.weeklyChangeKg == 0
+                      ? '—'
+                      : '${plan.weeklyChangeKg < 0 ? '−' : '+'}${ProgramStyle.kg(plan.weeklyChangeKg.abs())} kg',
+                  Icons.speed_rounded,
+                  const Color(0xFF8B5CF6)),
+              _stat(
+                  context,
+                  'Hedef tarih',
+                  plan.reachable && plan.reachDate != null
+                      ? ProgramStyle.shortDate(plan.reachDate!)
+                      : '—',
+                  Icons.event_rounded,
+                  const Color(0xFFEC4899)),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (plan.reachable && plan.weeks! > 0) ...[
+            Text('Yol haritası',
+                style: theme.textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 10),
+            ..._milestones(context, plan, now),
+          ],
+          _footnote(context,
+              'Tahmindir: tartıdaki su değişimleri yüzünden kilo dalgalanır. Tartıldıkça "Siz" sekmesinden kilonu gir; grafik ve tarih güncellenir.'),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _milestones(BuildContext context, GoalPlan plan, DateTime now) {
+    final theme = Theme.of(context);
+    final curve = plan.curve(now);
+    final step = max(1, (curve.length / 6).ceil());
+    final points = <(DateTime, double)>[
+      for (var i = step; i < curve.length - 1; i += step) curve[i],
+      curve.last,
+    ];
+    return [
+      for (var i = 0; i < points.length; i++)
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Column(
+              children: [
+                Container(
+                  width: 14,
+                  height: 14,
+                  margin: const EdgeInsets.only(top: 3),
+                  decoration: BoxDecoration(
+                    color: i == points.length - 1
+                        ? const Color(0xFF059669)
+                        : const Color(0xFF0EA5E9),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                if (i != points.length - 1)
+                  Container(
+                      width: 2,
+                      height: 26,
+                      color: theme.colorScheme.outlineVariant),
+              ],
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Row(
+                  children: [
+                    Text(ProgramStyle.date(points[i].$1),
+                        style: theme.textTheme.bodyMedium),
+                    const Spacer(),
+                    Text(
+                      i == points.length - 1
+                          ? '${ProgramStyle.kg(points[i].$2)} kg  🎯'
+                          : '~${ProgramStyle.kg(points[i].$2)} kg',
+                      style: theme.textTheme.bodyMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+    ];
+  }
+
+  Widget _stat(BuildContext context, String label, String value,
+      IconData icon, Color color) {
+    final theme = Theme.of(context);
+    return SoftCard(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Row(
+        children: [
+          IconBadge(icon: icon, color: color, size: 36),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: theme.textTheme.labelSmall),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(value,
+                      style: theme.textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800)),
+                ),
               ],
             ),
           ),
@@ -212,507 +1005,88 @@ class _ProgramPageState extends State<ProgramPage> {
     );
   }
 
-  Widget _welcome(BuildContext context) {
+  // -------------------------------------------------------------- Shared
+
+  Widget _dayStrip(
+    BuildContext context, {
+    required int selected,
+    required List<DateTime> dates,
+    required Color? Function(int) colorFor,
+    required ValueChanged<int> onTap,
+  }) {
     final theme = Theme.of(context);
-    return ListView(
-      padding: const EdgeInsets.all(Dimens.spacing24),
+    final today = DateTime.now().weekday - 1;
+    return Row(
       children: [
-        const SizedBox(height: Dimens.spacing32),
-        Icon(Icons.event_note, size: 64, color: theme.colorScheme.primary),
-        const SizedBox(height: Dimens.spacing16),
-        Text(
-          'Sana özel diyet ve egzersiz programı',
-          style: theme.textTheme.headlineSmall,
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: Dimens.spacing8),
-        const Text(
-          'Mutfağındaki imkanları ve spor yapabileceğin yeri seç. Kilona ve hedefine göre haftalık menün ve antrenman programın otomatik hazırlansın.',
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: Dimens.spacing24),
-        Semantics(
-          identifier: 'program-start',
-          child: FilledButton.icon(
-            icon: const Icon(Icons.tune),
-            label: const Text('Başlayalım'),
-            onPressed: _openSetup,
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ------------------------------------------------------------------ Diyet
-
-  Widget _dietTab(BuildContext context, ProgramPrefs prefs, _ProgramData data) {
-    final theme = Theme.of(context);
-    final now = DateTime.now();
-    final monday = DateTime(now.year, now.month, now.day)
-        .subtract(Duration(days: now.weekday - 1));
-    final plan = const MealPlanGenerator().generate(
-      dailyKcal: data.kcal,
-      dailyProteinG: data.proteinG,
-      shares: data.shares,
-      tools: prefs.tools,
-      vegetarian: prefs.vegetarian,
-      startDay: monday,
-      seed: prefs.seed,
-    );
-    final day = plan[_selectedDay.clamp(0, plan.length - 1)];
-    final toolText = prefs.tools.isEmpty
-        ? 'Pişirmesiz'
-        : prefs.tools.map((t) => t.label).join(', ');
-
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-      padding: const EdgeInsets.all(Dimens.spacing16),
-      children: [
-        _projectionCard(context, prefs, data),
-        const SizedBox(height: Dimens.spacing8),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(Dimens.spacing16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Günlük hedefin', style: theme.textTheme.labelLarge),
-                Text('${data.kcal.round()} kcal',
-                    style: theme.textTheme.headlineMedium),
-                Text(
-                  'Protein ${data.proteinG.round()} g · Karb. ${data.carbsG.round()} g · Yağ ${data.fatG.round()} g',
-                ),
-                if (data.raisedToFloor)
-                  Padding(
-                    padding: const EdgeInsets.only(top: Dimens.spacing8),
-                    child: Text(
-                      'Hesaplanan hedefin önerilen en düşük günlük kalorinin altında kaldığı için menü güvenli alt sınıra göre hazırlandı.',
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: theme.colorScheme.error),
-                    ),
+        for (var i = 0; i < 7; i++)
+          Expanded(
+            child: Semantics(
+              identifier: 'program-day-$i',
+              child: GestureDetector(
+                onTap: () => onTap(i),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  decoration: BoxDecoration(
+                    color: i == selected
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(16),
+                    border: i == today && i != selected
+                        ? Border.all(
+                            color: theme.colorScheme.primary, width: 1.5)
+                        : null,
                   ),
-                const SizedBox(height: Dimens.spacing8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text('Mutfak: $toolText',
-                          style: theme.textTheme.bodySmall),
-                    ),
-                    TextButton(
-                      onPressed: _openSetup,
-                      child: const Text('Değiştir'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: Dimens.spacing8),
-        _dayChips(),
-        const SizedBox(height: Dimens.spacing8),
-        if (day.meals.isEmpty)
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(Dimens.spacing16),
-              child: Text('Bu seçimlerle uygun tarif bulunamadı. Mutfak seçimini genişletmeyi dene.'),
-            ),
-          ),
-        for (final m in day.meals)
-          Card(
-            child: ListTile(
-              leading: Icon(m.slot.getIconData()),
-              title: Text(m.meal.name),
-              subtitle: Text(
-                '${_slotLabel(m.slot)} · ${_servingsLabel(m.servings)} · ${m.kcal.round()} kcal · P ${m.proteinG.round()} g',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _showMeal(context, m, prefs.tools),
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.symmetric(
-              horizontal: Dimens.spacing8, vertical: Dimens.spacing8),
-          child: Text(
-            'Gün toplamı: ${day.kcal.round()} kcal · Protein ${day.proteinG.round()} g · Karb. ${day.carbsG.round()} g · Yağ ${day.fatG.round()} g',
-            style: theme.textTheme.bodySmall,
-          ),
-        ),
-        Wrap(
-          spacing: Dimens.spacing8,
-          children: [
-            OutlinedButton.icon(
-              icon: const Icon(Icons.shuffle),
-              label: const Text('Menüyü yenile'),
-              onPressed: _shuffle,
-            ),
-            TextButton.icon(
-              icon: const Icon(Icons.menu_book_outlined),
-              label: const Text('Kendi tariflerimle plan'),
-              onPressed: () => Navigator.of(context)
-                  .pushNamed(NavigationOptions.dietPlanRoute),
-            ),
-          ],
-        ),
-        const SizedBox(height: Dimens.spacing16),
-        Text(
-          'Kalori değerleri yaklaşıktır ve tıbbi tavsiye değildir. Hamileysen, bir sağlık sorunun ya da yeme bozukluğu geçmişin varsa önce doktoruna veya bir diyetisyene danış.',
-          style: theme.textTheme.bodySmall
-              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-        ),
-      ],
-      ),
-    );
-  }
-
-  Widget _projectionCard(
-      BuildContext context, ProgramPrefs prefs, _ProgramData data) {
-    final theme = Theme.of(context);
-    final target = data.user.targetWeightKg;
-    if (target == null) {
-      return Card(
-        child: ListTile(
-          leading: const Icon(Icons.flag_outlined),
-          title: const Text('Hedef tarihini görmek için hedef kilonu gir'),
-          subtitle: const Text(
-              'Alttaki "Siz" sekmesinde "Hedef kilo"ya dokun, sonra bu sayfayı aşağı çekip yenile.'),
-        ),
-      );
-    }
-    final now = DateTime.now();
-    final exercisePerWeek = prefs.daysPerWeek *
-        WeightProjection.sessionKcal(prefs.level, data.user.weightKG);
-    final withExercise = WeightProjection.compute(
-      currentKg: data.user.weightKG,
-      targetKg: target,
-      tdeeKcal: data.tdee,
-      planKcal: data.kcal,
-      exerciseKcalPerWeek: exercisePerWeek,
-      now: now,
-    );
-    final dietOnly = WeightProjection.compute(
-      currentKg: data.user.weightKG,
-      targetKg: target,
-      tdeeKcal: data.tdee,
-      planKcal: data.kcal,
-      exerciseKcalPerWeek: 0,
-      now: now,
-    );
-
-    final children = <Widget>[
-      Text('${_kg(withExercise.currentKg)} kg → ${_kg(target)} kg',
-          style: theme.textTheme.titleMedium),
-      const SizedBox(height: Dimens.spacing4),
-    ];
-    if (withExercise.alreadyThere) {
-      children.add(const Text('Hedef kilondasın! Şimdi korumaya odaklan.'));
-    } else if (!withExercise.movesTowardTarget) {
-      children.add(Text(
-        withExercise.isLosing
-            ? 'Bu kalori hedefiyle kilo vermen beklenmiyor. Profilde hedefini "kilo verme" olarak ayarla.'
-            : 'Bu kalori hedefiyle kilo alman beklenmiyor. Profilde hedefini "kilo alma" olarak ayarla.',
-        style: TextStyle(color: theme.colorScheme.error),
-      ));
-    } else if (withExercise.tooLong) {
-      children.add(const Text(
-          'Bu hızla hedefe ulaşman 3 yıldan uzun sürer. Hedefini ya da planını gözden geçir.'));
-    } else {
-      children.addAll([
-        Text(
-          'Programa uyarsan tahminen ${_dateTr(withExercise.reachDate!)} tarihinde hedefine ulaşırsın.',
-          style: theme.textTheme.bodyLarge
-              ?.copyWith(fontWeight: FontWeight.w600),
-        ),
-        Text(
-          '~${withExercise.weeks} hafta · haftada ~${_kg(withExercise.weeklyChangeKg.abs())} kg',
-        ),
-        if (dietOnly.movesTowardTarget && !dietOnly.tooLong &&
-            dietOnly.weeks != withExercise.weeks)
-          Text(
-            'Sadece diyetle: ${_dateTr(dietOnly.reachDate!)}',
-            style: theme.textTheme.bodySmall,
-          ),
-        const SizedBox(height: Dimens.spacing8),
-        for (final (date, kg) in withExercise.milestones(now))
-          Text('${_dateTr(date)}: ~${_kg(kg)} kg',
-              style: theme.textTheme.bodySmall),
-        if (withExercise.isAggressive)
-          Padding(
-            padding: const EdgeInsets.only(top: Dimens.spacing8),
-            child: Text(
-              'Bu hız haftada vücut ağırlığının %1\'inden fazla. Sürdürülebilir ve kas kaybı olmadan ilerlemek için haftada %0,5-1 daha güvenli.',
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.error),
-            ),
-          ),
-      ]);
-    }
-    children.add(Padding(
-      padding: const EdgeInsets.only(top: Dimens.spacing8),
-      child: Text(
-        'Tahmin; tartıdaki su değişimleri ve metabolizma uyumu yüzünden gerçek ilerleme dalgalı olur. Tartıldıkça kilonu güncelle, tarih kendini düzeltir.',
-        style: theme.textTheme.bodySmall
-            ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-      ),
-    ));
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(Dimens.spacing16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              Icon(Icons.flag, color: theme.colorScheme.primary),
-              const SizedBox(width: Dimens.spacing8),
-              Text('Hedef tahmini', style: theme.textTheme.labelLarge),
-            ]),
-            const SizedBox(height: Dimens.spacing8),
-            ...children,
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _dayChips() {
-    return SizedBox(
-      height: 48,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: 7,
-        separatorBuilder: (context, index) =>
-            const SizedBox(width: Dimens.spacing8),
-        itemBuilder: (context, i) => Semantics(
-          identifier: 'program-day-$i',
-          child: ChoiceChip(
-            label: Text(_dayNames[i]),
-            selected: i == _selectedDay,
-            onSelected: (_) => setState(() => _selectedDay = i),
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _showMeal(
-      BuildContext context, PlannedBuiltInMeal m, Set<KitchenTool> tools) {
-    final BuiltInMeal meal = m.meal;
-    final method = meal.methodFor(tools);
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) {
-        final theme = Theme.of(context);
-        return DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.75,
-          maxChildSize: 0.95,
-          builder: (context, controller) => ListView(
-            controller: controller,
-            padding: const EdgeInsets.fromLTRB(
-                Dimens.spacing24, 0, Dimens.spacing24, Dimens.spacing24),
-            children: [
-              Text(meal.name, style: theme.textTheme.titleLarge),
-              const SizedBox(height: Dimens.spacing4),
-              Text(
-                '${_slotLabel(m.slot)} · ${meal.minutes} dk · '
-                '${method == null || method.isEmpty ? 'Pişirmesiz' : method.map((t) => t.label).join(' + ')}',
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: Dimens.spacing12),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(Dimens.spacing12),
-                  child: Text(
-                    'Bugün için: ${_servingsLabel(m.servings)} → ${m.kcal.round()} kcal\n'
-                    'Protein ${m.proteinG.round()} g · Karb. ${m.carbsG.round()} g · Yağ ${m.fatG.round()} g\n'
-                    '(1 porsiyon = ${meal.kcal.round()} kcal)',
-                  ),
-                ),
-              ),
-              const SizedBox(height: Dimens.spacing12),
-              Text('Malzemeler (1 porsiyon)', style: theme.textTheme.titleMedium),
-              for (final i in meal.ingredients) Text('• $i'),
-              const SizedBox(height: Dimens.spacing12),
-              Text('Yapılışı', style: theme.textTheme.titleMedium),
-              for (var i = 0; i < meal.steps.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: Dimens.spacing4),
-                  child: Text('${i + 1}. ${meal.steps[i]}'),
-                ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  // --------------------------------------------------------------- Egzersiz
-
-  void _showExercise(BuildContext context, PlannedExercise e) {
-    final youtubeTr = Uri.https('www.youtube.com', '/results', {
-      'search_query': '${e.name} nasıl yapılır',
-    });
-    final youtubeEn = Uri.https('www.youtube.com', '/results', {
-      'search_query': '${e.exercise.englishName} proper form',
-    });
-    final pictures = Uri.https('www.google.com', '/search', {
-      'tbm': 'isch',
-      'q': '${e.exercise.englishName} exercise form',
-    });
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) {
-        final theme = Theme.of(context);
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-                Dimens.spacing24, 0, Dimens.spacing24, Dimens.spacing16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(e.name, style: theme.textTheme.titleLarge),
-                Text('${e.sets} set × ${e.dose} · ${e.restSeconds} sn dinlenme',
-                    style: theme.textTheme.bodySmall),
-                const SizedBox(height: Dimens.spacing12),
-                Text(e.exercise.howTo),
-                const SizedBox(height: Dimens.spacing16),
-                Text('Örnek izle / gör', style: theme.textTheme.titleSmall),
-                const SizedBox(height: Dimens.spacing8),
-                Semantics(
-                  identifier: 'exercise-youtube-tr',
-                  child: FilledButton.icon(
-                    icon: const Icon(Icons.play_circle_outline),
-                    label: const Text("YouTube'da Türkçe videolar"),
-                    onPressed: () => _open(context, youtubeTr),
-                  ),
-                ),
-                const SizedBox(height: Dimens.spacing8),
-                Wrap(
-                  spacing: Dimens.spacing8,
-                  children: [
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.smart_display_outlined),
-                      label: const Text('Daha fazla video (İng.)'),
-                      onPressed: () => _open(context, youtubeEn),
-                    ),
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.image_outlined),
-                      label: const Text('Resimli anlatım'),
-                      onPressed: () => _open(context, pictures),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Future<void> _open(BuildContext context, Uri uri) async {
-    bool ok;
-    try {
-      ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {
-      ok = false;
-    }
-    if (!ok && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Bağlantı açılamadı.')),
-      );
-    }
-  }
-
-  Widget _workoutTab(
-      BuildContext context, ProgramPrefs prefs, _ProgramData data) {
-    final theme = Theme.of(context);
-    final week = const WorkoutPlanGenerator().generate(
-      place: prefs.place,
-      level: prefs.level,
-      daysPerWeek: prefs.daysPerWeek,
-      goal: data.user.goal,
-      seed: prefs.seed,
-    );
-    final goalText = switch (data.user.goal) {
-      UserWeightGoalEntity.loseWeight => 'Kilo verme',
-      UserWeightGoalEntity.maintainWeight => 'Kilo koruma',
-      UserWeightGoalEntity.gainWeight => 'Kas / kilo alma',
-    };
-    final today = DateTime.now().weekday;
-
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-      padding: const EdgeInsets.all(Dimens.spacing16),
-      children: [
-        Card(
-          child: ListTile(
-            title: Text('$goalText · ${prefs.place.label}'),
-            subtitle: Text(
-                '${prefs.level.label} seviye · Haftada ${prefs.daysPerWeek} gün'),
-            trailing: TextButton(
-              onPressed: _openSetup,
-              child: const Text('Değiştir'),
-            ),
-          ),
-        ),
-        const SizedBox(height: Dimens.spacing8),
-        for (final d in week)
-          Card(
-            child: d.isRest
-                ? ListTile(
-                    leading: const Icon(Icons.self_improvement),
-                    title: Text('${_dayNamesLong[d.weekday - 1]} · ${d.title}'),
-                    subtitle: d.note == null ? null : Text(d.note!),
-                  )
-                : ExpansionTile(
-                    initiallyExpanded: d.weekday == today,
-                    leading: Icon(
-                      Icons.fitness_center,
-                      color: d.weekday == today ? theme.colorScheme.primary : null,
-                    ),
-                    title: Text('${_dayNamesLong[d.weekday - 1]} · ${d.title}'),
-                    subtitle: Text('${d.exercises.length} hareket'),
-                    childrenPadding: const EdgeInsets.only(bottom: Dimens.spacing8),
+                  child: Column(
                     children: [
-                      for (final e in d.exercises)
-                        ListTile(
-                          dense: true,
-                          title: Text(e.name),
-                          subtitle: Text(
-                              '${e.sets} set × ${e.dose} · ${e.restSeconds} sn dinlenme'),
-                          trailing: const Icon(Icons.info_outline, size: 20),
-                          onTap: () => _showExercise(context, e),
+                      Text(ProgramStyle.dayShort[i],
+                          style: theme.textTheme.labelSmall?.copyWith(
+                              color: i == selected
+                                  ? theme.colorScheme.onPrimary
+                                  : theme.colorScheme.onSurfaceVariant)),
+                      const SizedBox(height: 2),
+                      Text('${dates[i].day}',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: i == selected
+                                  ? theme.colorScheme.onPrimary
+                                  : null)),
+                      const SizedBox(height: 4),
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: colorFor(i) ?? Colors.transparent,
+                          shape: BoxShape.circle,
                         ),
-                      if (d.note != null)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: Dimens.spacing16),
-                          child: Text(d.note!, style: theme.textTheme.bodySmall),
-                        ),
+                      ),
                     ],
                   ),
+                ),
+              ),
+            ),
           ),
-        const SizedBox(height: Dimens.spacing8),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.shuffle),
-          label: const Text('Hareketleri değiştir'),
-          onPressed: _shuffle,
-        ),
-        const SizedBox(height: Dimens.spacing16),
-        Text(
-          'Kalp, tansiyon, eklem ya da bel sorunun varsa başlamadan önce doktoruna danış. Hareket sırasında ağrı, baş dönmesi ya da göğüs ağrısı hissedersen dur.',
-          style: theme.textTheme.bodySmall
-              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-        ),
       ],
+    );
+  }
+
+  Widget _footnote(BuildContext context, String text) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline_rounded,
+              size: 16, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(text,
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          ),
+        ],
       ),
     );
   }
