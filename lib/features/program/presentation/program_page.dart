@@ -247,10 +247,20 @@ class _ProgramPageState extends State<ProgramPage> {
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
-                    child: Text(
-                      '${ProgramStyle.kg(plan.currentKg)} → ${ProgramStyle.kg(plan.targetKg)} kg',
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                          color: white, fontWeight: FontWeight.w800),
+                    child: Row(
+                      children: [
+                        Text(ProgramStyle.kg(plan.currentKg),
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                                color: white, fontWeight: FontWeight.w800)),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 6),
+                          child: Icon(Icons.arrow_forward_rounded,
+                              color: white, size: 22),
+                        ),
+                        Text('${ProgramStyle.kg(plan.targetKg)} kg',
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                                color: white, fontWeight: FontWeight.w800)),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 4),
