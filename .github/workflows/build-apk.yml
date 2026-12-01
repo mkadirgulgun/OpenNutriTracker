@@ -90,6 +90,12 @@ jobs:
       - name: Test diet plan and program
         run: flutter test test/features/diet_plan test/features/program
 
+      # Renders the Program tab into PNGs for design review; never blocks
+      # the APK.
+      - name: Screenshots
+        continue-on-error: true
+        run: flutter test --update-goldens test/screenshots
+
       - name: Build release APK
         run: flutter build apk --flavor full --release
 
@@ -100,7 +106,8 @@ jobs:
           APK=$(find build/app/outputs -name '*release*.apk' | head -n 1)
           cp "$APK" OpenNutriTracker-diyet.apk
           TAG="apk-${{ github.run_number }}"
-          gh release create "$TAG" OpenNutriTracker-diyet.apk \
+          SHOTS=$(ls test/screenshots/out/*.png 2>/dev/null || true)
+          gh release create "$TAG" OpenNutriTracker-diyet.apk $SHOTS \
             --target "${{ github.sha }}" \
             --title "Diyet Programı APK #${{ github.run_number }}" \
             --notes "Telefona kurmak için OpenNutriTracker-diyet.apk dosyasını indir." \
