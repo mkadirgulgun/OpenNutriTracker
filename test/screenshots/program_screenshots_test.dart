@@ -62,24 +62,28 @@ class _Weights extends Fake implements GetWeightLogUsecase {
   }
 }
 
+/// The app theme uses Nunito (bundled in fonts/); load it so screenshots
+/// show real text instead of the test font's boxes.
 Future<void> _loadFonts() async {
+  final nunito = FontLoader('Nunito')
+    ..addFont(Future.value(
+        ByteData.sublistView(File('fonts/Nunito.ttf').readAsBytesSync())));
+  await nunito.load();
   final root = Platform.environment['FLUTTER_ROOT'];
-  if (root == null) return;
-  final dir = Directory('$root/bin/cache/artifacts/material_fonts');
-  if (!dir.existsSync()) return;
-  final roboto = FontLoader('Roboto');
-  for (final f in dir.listSync().whereType<File>()) {
-    final name = f.uri.pathSegments.last;
-    if (name.startsWith('Roboto-') && name.endsWith('.ttf')) {
-      roboto.addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())));
+  final dir = root == null
+      ? null
+      : Directory('$root/bin/cache/artifacts/material_fonts');
+  if (dir != null && dir.existsSync()) {
+    final roboto = FontLoader('Roboto');
+    for (final f in dir.listSync().whereType<File>()) {
+      final name = f.uri.pathSegments.last;
+      if (name.startsWith('Roboto-') && name.endsWith('.ttf')) {
+        roboto.addFont(
+            Future.value(ByteData.sublistView(f.readAsBytesSync())));
+      }
     }
-    if (name.startsWith('MaterialIcons-Regular')) {
-      final icons = FontLoader('MaterialIcons')
-        ..addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())));
-      await icons.load();
-    }
+    await roboto.load();
   }
-  await roboto.load();
 }
 
 void main() {

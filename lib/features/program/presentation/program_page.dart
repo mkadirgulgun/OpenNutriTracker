@@ -326,9 +326,13 @@ class _ProgramPageState extends State<ProgramPage> {
             children: [
               Icon(icon, size: 16, color: Colors.white),
               const SizedBox(width: 4),
-              Text(text,
-                  style: const TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.w600)),
+              Flexible(
+                child: Text(text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.w600)),
+              ),
             ],
           ),
         ),
@@ -489,11 +493,15 @@ class _ProgramPageState extends State<ProgramPage> {
                         style: theme.textTheme.headlineMedium
                             ?.copyWith(fontWeight: FontWeight.w800)),
                     const SizedBox(width: 6),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text(
-                          '/ ${ProgramStyle.kcal(plan.planKcal)} kcal',
-                          style: theme.textTheme.bodyMedium),
+                    Flexible(
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                            '/ ${ProgramStyle.kcal(plan.planKcal)} kcal',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium),
+                      ),
                     ),
                   ],
                 ),
@@ -559,8 +567,12 @@ class _ProgramPageState extends State<ProgramPage> {
         children: [
           Row(
             children: [
-              Text(label, style: theme.textTheme.labelLarge),
-              const Spacer(),
+              Expanded(
+                child: Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge),
+              ),
               Text(
                 target == null
                     ? '${value.round()} g'
@@ -956,9 +968,12 @@ class _ProgramPageState extends State<ProgramPage> {
                 padding: const EdgeInsets.only(bottom: 14),
                 child: Row(
                   children: [
-                    Text(ProgramStyle.date(points[i].$1),
-                        style: theme.textTheme.bodyMedium),
-                    const Spacer(),
+                    Expanded(
+                      child: Text(ProgramStyle.date(points[i].$1),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium),
+                    ),
                     Text(
                       i == points.length - 1
                           ? '${ProgramStyle.kg(points[i].$2)} kg  🎯'
