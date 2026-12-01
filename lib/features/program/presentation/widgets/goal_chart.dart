@@ -133,7 +133,7 @@ class GoalChart extends StatelessWidget {
                     dashArray: const [4, 4],
                     label: HorizontalLineLabel(
                       show: true,
-                      alignment: Alignment.bottomLeft,
+                      alignment: Alignment.topLeft,
                       style: theme.textTheme.labelSmall?.copyWith(
                           color: theme.colorScheme.onSurface,
                           fontWeight: FontWeight.w700),
@@ -150,7 +150,7 @@ class GoalChart extends StatelessWidget {
                     dashArray: const [2, 4],
                     label: VerticalLineLabel(
                       show: true,
-                      alignment: Alignment.bottomRight,
+                      alignment: Alignment.topRight,
                       style: theme.textTheme.labelSmall?.copyWith(color: muted),
                       labelResolver: (_) => 'Bugün',
                     ),
