@@ -48,7 +48,45 @@ class Exercise {
 
   String nameFor(TrainingLevel level) =>
       level == TrainingLevel.beginner ? (beginnerName ?? name) : name;
+
+  /// English exercise name, which finds far more demo videos and pictures.
+  String get englishName => exerciseEnglishNames[id] ?? name;
 }
+
+/// English names used for video / picture searches.
+const Map<String, String> exerciseEnglishNames = {
+  'squat': 'bodyweight squat',
+  'lunge': 'forward lunge',
+  'glute_bridge': 'glute bridge',
+  'wall_sit': 'wall sit',
+  'split_squat': 'bulgarian split squat',
+  'goblet_squat': 'dumbbell goblet squat',
+  'db_rdl': 'dumbbell romanian deadlift',
+  'leg_press': 'leg press machine',
+  'leg_curl': 'lying leg curl machine',
+  'pushup': 'push up',
+  'pike_pushup': 'pike push up',
+  'chair_dips': 'chair triceps dips',
+  'db_floor_press': 'dumbbell floor press',
+  'db_shoulder_press': 'dumbbell shoulder press',
+  'lateral_raise': 'dumbbell lateral raise',
+  'bench_press': 'barbell bench press',
+  'triceps_pushdown': 'cable triceps pushdown',
+  'table_row': 'inverted row under table',
+  'superman': 'superman exercise',
+  'reverse_snow_angel': 'reverse snow angel exercise',
+  'db_row': 'one arm dumbbell row',
+  'db_curl': 'dumbbell biceps curl',
+  'lat_pulldown': 'lat pulldown',
+  'seated_row': 'seated cable row',
+  'plank': 'forearm plank',
+  'dead_bug': 'dead bug exercise',
+  'bicycle_crunch': 'bicycle crunch',
+  'side_plank': 'side plank',
+  'jumping_jack': 'jumping jacks',
+  'mountain_climber': 'mountain climbers',
+  'high_knees': 'high knees',
+};
 
 const _none = TrainingPlace.homeNoEquipment;
 const _db = TrainingPlace.homeDumbbells;

@@ -1,0 +1,19 @@
+name: Keep APK signing key cached
+
+# GitHub drops caches that are not used for 7 days. Touching the signing-key
+# cache twice a week keeps new APKs installable as updates over the old ones.
+on:
+  schedule:
+    - cron: '17 6 * * 1,4'
+  workflow_dispatch:
+
+jobs:
+  touch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore-v1

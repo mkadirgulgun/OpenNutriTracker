@@ -17,8 +17,10 @@ import 'package:opennutritracker/features/program/data/kitchen_tool.dart';
 import 'package:opennutritracker/features/program/data/meal_library.dart';
 import 'package:opennutritracker/features/program/domain/meal_plan_generator.dart';
 import 'package:opennutritracker/features/program/domain/program_prefs.dart';
+import 'package:opennutritracker/features/program/domain/weight_projection.dart';
 import 'package:opennutritracker/features/program/domain/workout_plan_generator.dart';
 import 'package:opennutritracker/features/program/presentation/program_setup_screen.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 const _dayNames = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
 const _dayNamesLong = [
@@ -38,6 +40,24 @@ String _slotLabel(IntakeTypeEntity t) => switch (t) {
       IntakeTypeEntity.snack => 'Ara öğün',
     };
 
+const _monthNames = [
+  'Ocak',
+  'Şubat',
+  'Mart',
+  'Nisan',
+  'Mayıs',
+  'Haziran',
+  'Temmuz',
+  'Ağustos',
+  'Eylül',
+  'Ekim',
+  'Kasım',
+  'Aralık',
+];
+
+String _dateTr(DateTime d) => '${d.day} ${_monthNames[d.month - 1]} ${d.year}';
+String _kg(double v) => v.toStringAsFixed(1).replaceAll('.', ',');
+
 String _servingsLabel(double s) {
   if (s == 1) return '1 porsiyon';
   final text = s == s.roundToDouble()
@@ -48,6 +68,7 @@ String _servingsLabel(double s) {
 
 class _ProgramData {
   final UserEntity user;
+  final double tdee;
   final double kcal;
   final bool raisedToFloor;
   final double proteinG;
@@ -57,6 +78,7 @@ class _ProgramData {
 
   const _ProgramData({
     required this.user,
+    required this.tdee,
     required this.kcal,
     required this.raisedToFloor,
     required this.proteinG,
@@ -103,6 +125,7 @@ class _ProgramPageState extends State<ProgramPage> {
       final macros = locator<GetMacroGoalUsecase>();
       final data = _ProgramData(
         user: user,
+        tdee: CalorieGoalCalc.getTdee(user),
         kcal: kcal,
         raisedToFloor: goal < floor,
         proteinG: await macros.getProteinsGoal(kcal),
@@ -246,6 +269,8 @@ class _ProgramPageState extends State<ProgramPage> {
       child: ListView(
       padding: const EdgeInsets.all(Dimens.spacing16),
       children: [
+        _projectionCard(context, prefs, data),
+        const SizedBox(height: Dimens.spacing8),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(Dimens.spacing16),
@@ -341,6 +366,116 @@ class _ProgramPageState extends State<ProgramPage> {
     );
   }
 
+  Widget _projectionCard(
+      BuildContext context, ProgramPrefs prefs, _ProgramData data) {
+    final theme = Theme.of(context);
+    final target = data.user.targetWeightKg;
+    if (target == null) {
+      return Card(
+        child: ListTile(
+          leading: const Icon(Icons.flag_outlined),
+          title: const Text('Hedef tarihini görmek için hedef kilonu gir'),
+          subtitle: const Text(
+              'Alttaki "Siz" sekmesinde "Hedef kilo"ya dokun, sonra bu sayfayı aşağı çekip yenile.'),
+        ),
+      );
+    }
+    final now = DateTime.now();
+    final exercisePerWeek = prefs.daysPerWeek *
+        WeightProjection.sessionKcal(prefs.level, data.user.weightKG);
+    final withExercise = WeightProjection.compute(
+      currentKg: data.user.weightKG,
+      targetKg: target,
+      tdeeKcal: data.tdee,
+      planKcal: data.kcal,
+      exerciseKcalPerWeek: exercisePerWeek,
+      now: now,
+    );
+    final dietOnly = WeightProjection.compute(
+      currentKg: data.user.weightKG,
+      targetKg: target,
+      tdeeKcal: data.tdee,
+      planKcal: data.kcal,
+      exerciseKcalPerWeek: 0,
+      now: now,
+    );
+
+    final children = <Widget>[
+      Text('${_kg(withExercise.currentKg)} kg → ${_kg(target)} kg',
+          style: theme.textTheme.titleMedium),
+      const SizedBox(height: Dimens.spacing4),
+    ];
+    if (withExercise.alreadyThere) {
+      children.add(const Text('Hedef kilondasın! Şimdi korumaya odaklan.'));
+    } else if (!withExercise.movesTowardTarget) {
+      children.add(Text(
+        withExercise.isLosing
+            ? 'Bu kalori hedefiyle kilo vermen beklenmiyor. Profilde hedefini "kilo verme" olarak ayarla.'
+            : 'Bu kalori hedefiyle kilo alman beklenmiyor. Profilde hedefini "kilo alma" olarak ayarla.',
+        style: TextStyle(color: theme.colorScheme.error),
+      ));
+    } else if (withExercise.tooLong) {
+      children.add(const Text(
+          'Bu hızla hedefe ulaşman 3 yıldan uzun sürer. Hedefini ya da planını gözden geçir.'));
+    } else {
+      children.addAll([
+        Text(
+          'Programa uyarsan tahminen ${_dateTr(withExercise.reachDate!)} tarihinde hedefine ulaşırsın.',
+          style: theme.textTheme.bodyLarge
+              ?.copyWith(fontWeight: FontWeight.w600),
+        ),
+        Text(
+          '~${withExercise.weeks} hafta · haftada ~${_kg(withExercise.weeklyChangeKg.abs())} kg',
+        ),
+        if (dietOnly.movesTowardTarget && !dietOnly.tooLong &&
+            dietOnly.weeks != withExercise.weeks)
+          Text(
+            'Sadece diyetle: ${_dateTr(dietOnly.reachDate!)}',
+            style: theme.textTheme.bodySmall,
+          ),
+        const SizedBox(height: Dimens.spacing8),
+        for (final (date, kg) in withExercise.milestones(now))
+          Text('${_dateTr(date)}: ~${_kg(kg)} kg',
+              style: theme.textTheme.bodySmall),
+        if (withExercise.isAggressive)
+          Padding(
+            padding: const EdgeInsets.only(top: Dimens.spacing8),
+            child: Text(
+              'Bu hız haftada vücut ağırlığının %1\'inden fazla. Sürdürülebilir ve kas kaybı olmadan ilerlemek için haftada %0,5-1 daha güvenli.',
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: theme.colorScheme.error),
+            ),
+          ),
+      ]);
+    }
+    children.add(Padding(
+      padding: const EdgeInsets.only(top: Dimens.spacing8),
+      child: Text(
+        'Tahmin; tartıdaki su değişimleri ve metabolizma uyumu yüzünden gerçek ilerleme dalgalı olur. Tartıldıkça kilonu güncelle, tarih kendini düzeltir.',
+        style: theme.textTheme.bodySmall
+            ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+      ),
+    ));
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(Dimens.spacing16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Icon(Icons.flag, color: theme.colorScheme.primary),
+              const SizedBox(width: Dimens.spacing8),
+              Text('Hedef tahmini', style: theme.textTheme.labelLarge),
+            ]),
+            const SizedBox(height: Dimens.spacing8),
+            ...children,
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _dayChips() {
     return SizedBox(
       height: 48,
@@ -417,6 +552,84 @@ class _ProgramPageState extends State<ProgramPage> {
 
   // --------------------------------------------------------------- Egzersiz
 
+  void _showExercise(BuildContext context, PlannedExercise e) {
+    final youtubeTr = Uri.https('www.youtube.com', '/results', {
+      'search_query': '${e.name} nasıl yapılır',
+    });
+    final youtubeEn = Uri.https('www.youtube.com', '/results', {
+      'search_query': '${e.exercise.englishName} proper form',
+    });
+    final pictures = Uri.https('www.google.com', '/search', {
+      'tbm': 'isch',
+      'q': '${e.exercise.englishName} exercise form',
+    });
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) {
+        final theme = Theme.of(context);
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+                Dimens.spacing24, 0, Dimens.spacing24, Dimens.spacing16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(e.name, style: theme.textTheme.titleLarge),
+                Text('${e.sets} set × ${e.dose} · ${e.restSeconds} sn dinlenme',
+                    style: theme.textTheme.bodySmall),
+                const SizedBox(height: Dimens.spacing12),
+                Text(e.exercise.howTo),
+                const SizedBox(height: Dimens.spacing16),
+                Text('Örnek izle / gör', style: theme.textTheme.titleSmall),
+                const SizedBox(height: Dimens.spacing8),
+                Semantics(
+                  identifier: 'exercise-youtube-tr',
+                  child: FilledButton.icon(
+                    icon: const Icon(Icons.play_circle_outline),
+                    label: const Text("YouTube'da Türkçe videolar"),
+                    onPressed: () => _open(context, youtubeTr),
+                  ),
+                ),
+                const SizedBox(height: Dimens.spacing8),
+                Wrap(
+                  spacing: Dimens.spacing8,
+                  children: [
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.smart_display_outlined),
+                      label: const Text('Daha fazla video (İng.)'),
+                      onPressed: () => _open(context, youtubeEn),
+                    ),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.image_outlined),
+                      label: const Text('Resimli anlatım'),
+                      onPressed: () => _open(context, pictures),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _open(BuildContext context, Uri uri) async {
+    bool ok;
+    try {
+      ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Bağlantı açılamadı.')),
+      );
+    }
+  }
+
   Widget _workoutTab(
       BuildContext context, ProgramPrefs prefs, _ProgramData data) {
     final theme = Theme.of(context);
@@ -476,19 +689,7 @@ class _ProgramPageState extends State<ProgramPage> {
                           subtitle: Text(
                               '${e.sets} set × ${e.dose} · ${e.restSeconds} sn dinlenme'),
                           trailing: const Icon(Icons.info_outline, size: 20),
-                          onTap: () => showDialog<void>(
-                            context: context,
-                            builder: (context) => AlertDialog(
-                              title: Text(e.name),
-                              content: Text(e.exercise.howTo),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.of(context).pop(),
-                                  child: const Text('Tamam'),
-                                ),
-                              ],
-                            ),
-                          ),
+                          onTap: () => _showExercise(context, e),
                         ),
                       if (d.note != null)
                         Padding(
